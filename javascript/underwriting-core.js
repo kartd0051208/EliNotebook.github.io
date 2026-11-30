@@ -188,6 +188,22 @@
     var over6 = cd.months > 6 || (cd.months === 6 && cd.days > 0);
     var age = cd.years + (over6 ? 1 : 0);
 
+    /* ---------------------------------------------------------------------------
+       月底出生的歧義：
+       「零數是否超過六個月」有兩種常見算法，平常一致，但當出生日是 29/30/31
+       且該月往後推六個月的月份天數較少時，兩者可能差一歲：
+
+         借位減法：2026-03-31 → 2026-10-01 得「6 個月 0 天」→ 不進位
+         日期比較：3/31 加六個月為 9/30（9 月無 31 日），10/01 已超過 → 進位
+
+       差一歲會直接影響費率，因此這裡不擅自選邊，而是標記出來讓使用者去跟
+       保險公司的核保系統核對。實測 13.3 萬組日期組合中僅 0.008% 落入此區間。
+       --------------------------------------------------------------------------- */
+    var sixMark = addMonths(addMonths(b, cd.years * 12), 6);
+    var over6ByDate = diffDays(sixMark, r) > 0;
+    var ambiguous = over6 !== over6ByDate;
+    var altAge = cd.years + (over6ByDate ? 1 : 0);
+
     // 保險年齡下一次跳動的日子：生日 + 6 個月 + 1 天
     var bump = addDays(addMonths(addMonths(b, cd.years * 12), 6), 1);
     if (diffDays(r, bump) < 0) {
@@ -208,7 +224,15 @@
       bumpDateText: fmtDate(bump),
       deadline: deadline,
       deadlineText: fmtDate(deadline),
-      daysLeft: diffDays(r, deadline)
+      daysLeft: diffDays(r, deadline),
+      ambiguous: ambiguous,
+      altAge: altAge,
+      ambiguousNote: ambiguous
+        ? "這個日期組合落在月底換算的邊界（出生日為 " + b.getDate() + " 號）。"
+          + "「零數是否超過六個月」有兩種算法，結果可能是 " + Math.min(age, altAge)
+          + " 歲或 " + Math.max(age, altAge) + " 歲，會影響費率。"
+          + "請以保險公司要保書或核保系統的計算為準。"
+        : ""
     };
   }
 

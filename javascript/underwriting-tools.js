@@ -267,13 +267,17 @@
             ["age-ins", "age-actual", "age-deadline", "age-left", "age-bump", "age-rule",
               "age-months", "age-weeks", "age-days", "age-infant"].forEach(function (k) { put(k, ""); });
           } else {
-            notice("age-notice", "", "");
-            put("age-ins", ia.age + " 歲", "good");
+            /* 落在月底換算邊界時主動提醒，不要給一個看似確定的數字 */
+            notice("age-notice", ia.ambiguous ? "warn" : "", ia.ambiguousNote || "");
+            put("age-ins", ia.age + " 歲", ia.ambiguous ? "warn" : "good");
             put("age-actual", ia.actualText);
             put("age-deadline", ia.deadlineText, "warn");
             put("age-left", ia.daysLeft + " 天");
             put("age-bump", ia.bumpDateText + "（→ " + ia.nextAge + " 歲）");
-            put("age-rule", ia.rounded ? "已進位 +1 歲" : "未進位");
+            put("age-rule",
+              (ia.rounded ? "已進位 +1 歲" : "未進位")
+              + (ia.ambiguous ? "（另一種算法為 " + ia.altAge + " 歲）" : ""),
+              ia.ambiguous ? "warn" : "");
 
             var aa = C.actualAge(b, r);
             if (aa.ok) {

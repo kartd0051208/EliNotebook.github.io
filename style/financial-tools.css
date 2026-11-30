@@ -383,6 +383,60 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .field input::placeholder,.field textarea::placeholder,.search input::placeholder{color:var(--muted);opacity:.62}
 .field textarea::placeholder{line-height:1.6}
 
+/* =========================================================================
+   滑桿欄位 — 可拖曳、可點擊、可直接輸入數字
+   觸控目標取 28px 的拇指，符合行動裝置最小點擊面積
+   ========================================================================= */
+.sim-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));
+  gap:18px 20px;margin-bottom:18px;
+}
+.sim-field{gap:9px}
+.sim-field>.sim-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;
+}
+.sim-value{
+  font-family:Georgia,"Noto Serif TC","Source Han Serif TC",serif;
+  font-size:17px;font-weight:600;letter-spacing:0;color:var(--green);
+  font-variant-numeric:tabular-nums;
+}
+.sim-range{
+  -webkit-appearance:none;appearance:none;
+  width:100%;height:28px;margin:0;padding:0;
+  background:transparent;cursor:pointer;touch-action:pan-y;
+}
+.sim-range:focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:6px}
+/* 軌道 */
+.sim-range::-webkit-slider-runnable-track{
+  height:6px;border-radius:999px;
+  background:var(--surface-alt);border:1px solid var(--line);
+}
+.sim-range::-moz-range-track{
+  height:6px;border-radius:999px;
+  background:var(--surface-alt);border:1px solid var(--line);
+}
+/* 拇指 */
+.sim-range::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;
+  width:26px;height:26px;margin-top:-11px;border-radius:50%;
+  background:var(--green);border:3px solid var(--surface);
+  box-shadow:0 1px 4px rgba(0,0,0,.28);
+}
+.sim-range::-moz-range-thumb{
+  width:26px;height:26px;border-radius:50%;
+  background:var(--green);border:3px solid var(--surface);
+  box-shadow:0 1px 4px rgba(0,0,0,.28);
+}
+@media (hover:hover) and (pointer:fine){
+  .sim-range:hover::-webkit-slider-thumb{background:var(--gold)}
+  .sim-range:hover::-moz-range-thumb{background:var(--gold)}
+}
+.sim-box input{padding-right:54px}
+.sim-actions{display:flex;justify-content:flex-end;margin-bottom:22px}
+@media (max-width:480px){ .sim-actions{justify-content:stretch} .sim-actions>button{flex:1 1 auto} }
+.sim-edu .field-note+.field-note{margin-top:12px}
+
 /* -------- 欄位說明區塊 -------- */
 .field-note{
   margin:22px 0 14px;padding:14px 16px;
@@ -554,6 +608,12 @@ th{background:var(--thead-bg);font-size:11px;letter-spacing:.06em}
   td:last-child{border-bottom:none}
   td::before{content:attr(data-label);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.04em;text-align:left;flex:none}
 }
+/* 機制拆解表的「說明」是整句話，窄螢幕下左右對齊會把它擠成細長條，
+   所以改成標題在上、內容在下的垂直排法 */
+@container tablewrap (max-width:619.98px){
+  .sim-steps td:last-child{flex-direction:column;align-items:stretch;text-align:left;gap:4px}
+  .sim-steps td:last-child::before{text-align:left}
+}
 @container tablewrap (min-width:620px){
   .table-wrap{overflow:auto}
   table{min-width:620px}
@@ -570,6 +630,8 @@ th{background:var(--thead-bg);font-size:11px;letter-spacing:.06em}
     td{display:flex;align-items:baseline;justify-content:space-between;gap:14px;border:none;border-bottom:1px dashed var(--line);padding:10px 0;text-align:right}
     td:last-child{border-bottom:none}
     td::before{content:attr(data-label);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.04em;text-align:left;flex:none}
+    .sim-steps td:last-child{flex-direction:column;align-items:stretch;text-align:left;gap:4px}
+    .sim-steps td:last-child::before{text-align:left}
   }
 }
 
@@ -646,6 +708,10 @@ footer p{font-size:12px;color:var(--on-brand-muted);max-width:700px}
   .result-card .formula:not(:empty){display:block!important}
   .chart-wrap{break-inside:avoid;border:1px solid #999;background:#fff}
   .input-check .chk{background:#f4f4f4}
+  /* 列印時滑桿沒有意義，數值已經顯示在標籤與輸入框裡 */
+  .sim-range,.sim-actions{display:none!important}
+  .sim-grid{grid-template-columns:repeat(2,1fr)!important;gap:8px 16px!important}
+  .sim-value{color:#000!important}
 }
 
 /* =========================================================================
@@ -655,6 +721,9 @@ footer p{font-size:12px;color:var(--on-brand-muted);max-width:700px}
   .theme-toggle,.formula-toggle,.panel-action,.rail-arrow,#tool-nav>button,
   .result-card,.chart-wrap,.field-note,.input-check .chk,.table-wrap{border:1px solid ButtonBorder}
   .theme-toggle svg,.chart-line,.chart-dot{stroke:CanvasText}
+  .sim-range::-webkit-slider-thumb{background:ButtonText;border-color:ButtonFace;forced-color-adjust:none}
+  .sim-range::-moz-range-thumb{background:ButtonText;border-color:ButtonFace;forced-color-adjust:none}
+  .sim-value{color:CanvasText}
   .chart-bar,.chart-area{fill:CanvasText;forced-color-adjust:none}
   #tool-nav>button.active{background:Highlight;color:HighlightText;forced-color-adjust:none}
   .rail-progress>span{background:Highlight;forced-color-adjust:none}

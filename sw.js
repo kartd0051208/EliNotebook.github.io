@@ -8,7 +8,7 @@
    ============================================================================= */
 "use strict";
 
-const VERSION = "v5";
+const VERSION = "v7";
 const CACHE = `elinotebook-${VERSION}`;
 
 /* 核心資源：離線時要能完整開啟三個頁面 */
