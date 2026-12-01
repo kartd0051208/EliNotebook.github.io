@@ -11,7 +11,7 @@ const tools = [
   {id:"loan",number:"06",title:"貸款與分期",subtitle:"借款成本與提前還款",tags:["本息攤還","房貸","提前還款","貸款比較","分期實質利率","循環利息"]},
   {id:"currency",number:"07",title:"匯率與稅後報酬",subtitle:"匯兌與稅負試算",tags:["匯率損益","稅後報酬","配息所得稅"]},
   {id:"cashflow",number:"08",title:"現金流與資產配置",subtitle:"結餘、配置與組合報酬",tags:["每月現金流","儲蓄率","資產配置","投資組合報酬","帳戶餘額"]},
-  {id:"fund",number:"09",title:"基金配息與複利效果",subtitle:"配息領現金 vs 再投資 vs 累積型",tags:["配息率","再投資","累積型","除息","單位數","淨值","複利效果","互動模擬"]}
+  {id:"fund",number:"09",title:"基金配息與複利效果",subtitle:"配息、再投資、配權與累積型比較",tags:["配息率","配息再投資","配權","累積型","除息","單位數","淨值","複利效果","收益分配","互動模擬"]}
 ];
 
 /* =============================================================================
@@ -175,6 +175,11 @@ const abs2=value=>Math.abs(value)<10?1:0;
 
 const chart=(id,title="")=>`<figure class="chart-wrap"><figcaption>${title}</figcaption><div class="chart-box" id="${id}"></div></figure>`;
 
+/* 莫蘭迪配色四個色系的「亮度」幾乎相同，對背景的對比夠，但彼此之間只差在色相。
+   灰階列印或色弱使用者會分不出來，所以線條另外用虛線樣式區分，不單靠顏色。
+   dash:"a"|"b"|"c"|"d"，或舊的 dashed:true。 */
+const strokeClass=s=>s.dash?` dash-${s.dash}`:(s.dashed?" dashed":"");
+
 function drawChart(id,{labels=[],series=[],formatY=shortNum,xTitle="",empty="輸入資料後會顯示圖表"}){
   const host=$("#"+id);
   if(!host)return;
@@ -226,12 +231,12 @@ function drawChart(id,{labels=[],series=[],formatY=shortNum,xTitle="",empty="輸
     const points=s.values.map((value,index)=>Number.isFinite(value)?`${centre(index).toFixed(1)},${yOf(value).toFixed(1)}`:null).filter(Boolean);
     if(points.length<2)return;
     if(s.fill)parts.push(`<polygon class="chart-area ${s.cls||"s-a"}" points="${pad.l+band*.5},${yOf(Math.max(yMin,0)).toFixed(1)} ${points.join(" ")} ${(pad.l+plotW-band*.5).toFixed(1)},${yOf(Math.max(yMin,0)).toFixed(1)}"/>`);
-    parts.push(`<polyline class="chart-line ${s.cls||"s-a"}${s.dashed?" dashed":""}" points="${points.join(" ")}"/>`);
+    parts.push(`<polyline class="chart-line ${s.cls||"s-a"}${strokeClass(s)}" points="${points.join(" ")}"/>`);
     const last=s.values.reduce((keep,value,index)=>Number.isFinite(value)?index:keep,-1);
     if(last>=0)parts.push(`<circle class="chart-dot ${s.cls||"s-a"}" cx="${centre(last).toFixed(1)}" cy="${yOf(s.values[last]).toFixed(1)}" r="3.5"><title>${escapeHtml(`${labels[last]}｜${s.name}：${formatY(s.values[last])}`)}</title></circle>`);
   });
 
-  const legend=usable.map(s=>`<span><i class="${s.cls||"s-a"}${s.kind==="bar"?" box":""}"></i>${escapeHtml(s.name)}</span>`).join("");
+  const legend=usable.map(s=>`<span><i class="${s.cls||"s-a"}${s.kind==="bar"?" box":strokeClass(s)}"></i>${escapeHtml(s.name)}</span>`).join("");
   host.innerHTML=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" tabindex="0" aria-label="${escapeHtml(usable.map(s=>s.name).join("、"))}走勢圖，可用左右方向鍵逐點查看數值">${parts.join("")}<g class="chart-cursor"></g></svg>`
     +(xTitle?`<p class="chart-x">${escapeHtml(xTitle)}</p>`:"")
     +`<p class="chart-readout" aria-live="polite">點一下或滑過圖表可看該點數值</p>`
@@ -411,112 +416,153 @@ function resetSliders(ids){
 /* =============================================================================
    基金收益分配模擬引擎（純函式，與畫面無關，方便單獨驗算）
 
-   模型假設
-   ---------
-   設年化總報酬率 r、年配息率 y（配息率報價在除息前淨值上）。
-   每一年：
+   四種收益處理方式
+   ----------------
+   A 配息領現金   units 不變，配息轉為現金留在手上（不再投入、不生息）
+   B 配息再投資   配息依比例以除息後淨值買回單位
+   C 配權         以額外單位形式分配，依分配價值同步調整淨值（教學模型）
+   D 累積型       收益留在基金內，只反映在淨值
+
+   每一年的順序
+   ------------
+   設年化總報酬率 r。
      1. 基金資產以總報酬率成長：除息前淨值 = 期初淨值 × (1 + r)
-     2. 每單位配息 = y × 除息前淨值
-     3. 除息後淨值 = 除息前淨值 × (1 − y)          ← 配息不是額外財富，淨值同步調整
-     4. 再投資：配息 × 再投資比例 ÷ 除息後淨值 = 新增單位數
-     5. 年末額外投入以除息後淨值買進單位
+     2. 每單位配息：
+          配息率模式   → 每單位配息 = 年配息率 y × 除息前淨值
+          每單位金額模式 → 每單位配息 = 使用者輸入的金額（上限為除息前淨值）
+     3. 除息後淨值 = 除息前淨值 − 每單位配息   ← 配息不是額外財富，淨值同步扣除
+     4. B：配息 × 再投資比例 ÷ 除息後淨值 = 新增單位數
+     5. C：新增單位 = 單位數 × 配權比例 w，淨值調整為 除息前淨值 ÷ (1 + w)
+          ⇒ 單位數 × 淨值 在配權前後完全相同（單位重新分配，不創造財富）
+     6. 年末額外投入：四種模式投入相同金額，各自以當時淨值買進單位
 
-   關鍵：配息「來自」總報酬，不是加在總報酬之上。
-   因此在 100% 再投資、無費用無稅的理想條件下，可用代數證明
+   關鍵：配息與配權都「來自」總報酬，不是加在總報酬之上。
+   在無費用、無稅、完整再投資的理想條件下，可用代數證明
 
-       配息再投資的期末總資產 ≡ 累積型的期末總資產 ≡ 本金 × (1+r)^年數
+       B（100% 再投資）≡ C（配權）≡ D（累積型）≡ 本金 × (1+r)^年數
 
-   證明：U_{t+1} = U_t /(1−y)，P_{t+1} = P_t(1+r)(1−y)
-         ⇒ U_{t+1}P_{t+1} = U_t P_t (1+r)
+   證明 B：U(t+1) = U(t)/(1−y)，P(t+1) = P(t)(1+r)(1−y)
+           ⇒ U(t+1)·P(t+1) = U(t)·P(t)·(1+r)
+   證明 C：U(t+1) = U(t)(1+w)，P(t+1) = P(t)(1+r)/(1+w)
+           ⇒ U(t+1)·P(t+1) = U(t)·P(t)·(1+r)
+
+   ⚠ 這是教學用的簡化模型：未計入手續費、經理費、保管費、配息所得稅與
+      二代健保補充保費，也假設報酬率每年固定。配權情境為假設的單位分配
+      機制，不代表任何基金的實際配發政策。
    ============================================================================= */
-const NAV_FLOOR=1e-6;   /* 淨值低於此值就停止配息與再投資，避免單位數爆量 */
+const NAV_FLOOR=1e-6;   /* 淨值低於此值就停止配息、配權與再投資，避免單位數爆量 */
 
 function simulateFund(input){
   const years=Math.max(1,Math.min(60,Math.round(input.years)||1));
   const r=Number.isFinite(input.totalReturn)?input.totalReturn:0;
   const y=Math.min(0.99,Math.max(0,Number.isFinite(input.distYield)?input.distYield:0));
+  const perUnit=Math.max(0,Number.isFinite(input.distPerUnit)?input.distPerUnit:0);
+  const byAmount=input.distMode==="amount";
   const keep=Math.min(1,Math.max(0,Number.isFinite(input.reinvestRatio)?input.reinvestRatio:0));
+  const w=Math.min(1,Math.max(0,Number.isFinite(input.unitRatio)?input.unitRatio:0));
   const add=Math.max(0,Number.isFinite(input.annualAdd)?input.annualAdd:0);
   const nav0=Math.max(0.01,Number.isFinite(input.initialNav)?input.initialNav:10);
   const principal=Math.max(0,Number.isFinite(input.principal)?input.principal:0);
 
   const units0=principal/nav0;
-  /* A＝配息領現金、B＝配息再投資、C＝累積型 */
-  let uA=units0,uB=units0,uC=units0;
+  let uA=units0,uB=units0,uC=units0,uD=units0;
   let cashA=0,cashB=0;
-  let navD=nav0;          /* 配息型淨值（A、B 共用） */
-  let navC=nav0;          /* 累積型淨值 */
+  let navDist=nav0;   /* A、B 共用的配息型淨值 */
+  let navUnit=nav0;   /* C 配權型淨值 */
+  let navAcc=nav0;    /* D 累積型淨值 */
   let contributed=principal;
-  let degenerate=false;
+  let degenerate=false, capped=false;
 
   const rows=[{
-    year:0,navD:nav0,navC:nav0,
-    uA:units0,uB:units0,uC:units0,
+    year:0,navDist:nav0,navUnit:nav0,navAcc:nav0,
+    uA:units0,uB:units0,uC:units0,uD:units0,
     cashA:0,cashB:0,
-    fundA:principal,fundB:principal,fundC:principal,
-    totalA:principal,totalB:principal,totalC:principal,
+    fundA:principal,fundB:principal,fundC:principal,fundD:principal,
+    totalA:principal,totalB:principal,totalC:principal,totalD:principal,
     contributed:principal
   }];
   let first=null;
 
   for(let t=1;t<=years;t++){
-    const preNav=navD*(1+r);
+    /* ---- A、B：配息型 ---- */
+    const preNav=navDist*(1+r);
     const live=preNav>NAV_FLOOR;
-    const distPerUnit=live?y*preNav:0;
-    const postNav=live?preNav-distPerUnit:Math.max(preNav,0);
     if(!live)degenerate=true;
+    /* 每單位配息不得把淨值配到 0 以下，否則單位數會在之後爆量 */
+    const wanted=byAmount?perUnit:y*preNav;
+    const roomy=Math.max(0,preNav-NAV_FLOOR);
+    const distPerUnit=live?Math.min(wanted,roomy):0;
+    if(live&&wanted>roomy+1e-12)capped=true;
+    const postNav=live?preNav-distPerUnit:Math.max(preNav,0);
 
-    /* A：配息全部領走 */
-    const distA=uA*distPerUnit;
-    cashA+=distA;
+    cashA+=uA*distPerUnit;                        /* A：配息全部領走 */
 
-    /* B：配息依比例再投資，其餘留現金 */
-    const distB=uB*distPerUnit;
+    const distB=uB*distPerUnit;                   /* B：依比例再投資 */
     const reinvest=distB*keep;
-    const newUnits=(postNav>NAV_FLOOR)?reinvest/postNav:0;
-    uB+=newUnits;
+    const newUnitsB=(postNav>NAV_FLOOR)?reinvest/postNav:0;
+    uB+=newUnitsB;
     cashB+=distB-reinvest;
 
-    /* C：收益留在基金內，只反映在淨值 */
-    navC=navC*(1+r);
+    /* ---- C：配權（以額外單位分配，淨值同步調整） ---- */
+    const preNavU=navUnit*(1+r);
+    const liveU=preNavU>NAV_FLOOR;
+    if(!liveU)degenerate=true;
+    const newUnitsC=liveU?uC*w:0;
+    uC+=newUnitsC;
+    navUnit=liveU?preNavU/(1+w):Math.max(preNavU,0);
 
-    navD=postNav;
+    /* ---- D：累積型，收益只反映在淨值 ---- */
+    navAcc=navAcc*(1+r);
 
-    /* 年末額外投入：三種模式投入相同金額，買進各自淨值的單位 */
+    navDist=postNav;
+
+    /* ---- 年末額外投入：四種模式投入相同金額 ---- */
     if(add>0){
-      if(navD>NAV_FLOOR){uA+=add/navD;uB+=add/navD}
-      if(navC>NAV_FLOOR){uC+=add/navC}
+      if(navDist>NAV_FLOOR){uA+=add/navDist;uB+=add/navDist}
+      if(navUnit>NAV_FLOOR)uC+=add/navUnit;
+      if(navAcc>NAV_FLOOR)uD+=add/navAcc;
       contributed+=add;
     }
 
-    const fundA=uA*navD, fundB=uB*navD, fundC=uC*navC;
+    const fundA=uA*navDist, fundB=uB*navDist, fundC=uC*navUnit, fundD=uD*navAcc;
     rows.push({
-      year:t,navD,navC,uA,uB,uC,cashA,cashB,
-      fundA,fundB,fundC,
-      totalA:fundA+cashA,totalB:fundB+cashB,totalC:fundC,
+      year:t,navDist,navUnit,navAcc,
+      uA,uB,uC,uD,cashA,cashB,
+      fundA,fundB,fundC,fundD,
+      totalA:fundA+cashA,totalB:fundB+cashB,totalC:fundC,totalD:fundD,
       contributed
     });
 
+    /* 第一年的逐步拆解，用來在畫面上解釋機制 */
     if(t===1){
       first={
-        units0,preNav,distPerUnit,postNav,
+        units0,
+        /* A、B */
+        preNav,distPerUnit,postNav,
         distTotal:units0*distPerUnit,
         fundAfterDist:units0*postNav,
-        newUnits:(postNav>NAV_FLOOR)?(units0*distPerUnit*keep)/postNav:0,
-        unitsAfterReinvest:units0+((postNav>NAV_FLOOR)?(units0*distPerUnit*keep)/postNav:0),
-        navC:navC
+        newUnitsB,unitsAfterReinvest:units0+newUnitsB,
+        reinvestValue:units0*distPerUnit*keep,
+        /* C 配權 */
+        preNavU,navUnitPost:navUnit,
+        newUnitsC,unitsAfterUnitDist:units0+newUnitsC,
+        fundBeforeUnitDist:units0*preNavU,
+        fundAfterUnitDist:(units0+newUnitsC)*navUnit,
+        /* D 累積型 */
+        navAcc
       };
     }
   }
 
   const last=rows[rows.length-1];
   return{
-    rows,first,degenerate,years,
+    rows,first,degenerate,capped,years,
     contributed:last.contributed,
     modes:{
-      cash:   {fund:last.fundA,cash:last.cashA,total:last.totalA,units:last.uA,nav:last.navD},
-      reinvest:{fund:last.fundB,cash:last.cashB,total:last.totalB,units:last.uB,nav:last.navD},
-      accum:  {fund:last.fundC,cash:0,          total:last.totalC,units:last.uC,nav:last.navC}
+      cash:    {fund:last.fundA,cash:last.cashA,total:last.totalA,units:last.uA,nav:last.navDist},
+      reinvest:{fund:last.fundB,cash:last.cashB,total:last.totalB,units:last.uB,nav:last.navDist},
+      unit:    {fund:last.fundC,cash:0,        total:last.totalC,units:last.uC,nav:last.navUnit},
+      accum:   {fund:last.fundD,cash:0,        total:last.totalD,units:last.uD,nav:last.navAcc}
     }
   };
 }
@@ -979,51 +1025,79 @@ calc:()=>{
   setCheck("panel-check",blankFieldNotice());
 }},
 
-fund:{html:()=>`${heading("DISTRIBUTION & COMPOUNDING","基金配息與複利效果","配息率不是報酬率。這組模擬用同一筆總報酬，比較三種領取方式最後差多少。")}
-${note("這組工具在算什麼","同樣一檔基金、同樣的年化總報酬率，只是<b>把收益用什麼方式交給你</b>，最後資產會差很多。<br>這裡同時跑三種情境：<b>A 配息領現金</b>（配息領出來放著不動）、<b>B 配息再投資</b>（配息買回單位數）、<b>C 累積型</b>（收益留在基金內不配息）。<br>拖曳下面的滑桿，三種結果會立刻一起變動。")}
+fund:{html:()=>`${heading("DISTRIBUTION & COMPOUNDING","基金配息與複利效果","配息率不是報酬率，單位數變多也不等於財富變多。這組模擬用同一筆總報酬，比較四種收益處理方式。")}
+${note("這組工具在算什麼","同樣一檔基金、同樣的年化總報酬率，只是<b>把收益用什麼方式交給你</b>，帳面上看起來會差很多。<br>這裡同時跑四種情境：<br><b>A 配息領現金</b>　配息領出來放著，不再投入、不生息。<br><b>B 配息再投資</b>　先拿到現金，再用現金以除息後淨值買回單位。<br><b>C 配權</b>　不發現金，直接以<b>額外單位</b>形式分配，淨值依分配價值同步調整。<br><b>D 累積型</b>　不分配，收益留在基金資產內，只反映在淨值。<br>拖曳下面的滑桿，四種結果會立刻一起變動。<b>請把重點放在「期末總資產」，不要只看單位數或淨值。</b>")}
 <div class="sim-grid">
 ${slider("fd-principal","初始投資本金",{min:1000,max:1000000,step:1000,value:10000,unit:" 元",hint:"一開始單筆投入的金額。",fmt:v=>nf(v,0)})}
 ${slider("fd-years","投資年期",{min:1,max:30,step:1,value:10,unit:" 年",hint:"持有幾年後檢視結果。",fmt:v=>nf(v,0)})}
-${slider("fd-return","年化總報酬率",{min:-20,max:20,step:0.5,value:6,unit:"%",hint:"基金整體一年漲跌幾 %。<b>這是總報酬，配息包含在裡面</b>，不是另外加上去。",fmt:v=>nf(v,1)})}
-${slider("fd-yield","年配息率",{min:0,max:15,step:0.5,value:4,unit:"%",hint:"每年從淨值裡配出幾 %。配得多，除息後淨值就掉得多。",fmt:v=>nf(v,1)})}
+${slider("fd-return","年化總報酬率",{min:-20,max:20,step:0.5,value:6,unit:"%",hint:"基金整體一年漲跌幾 %。<b>這是總報酬，配息與配權都包含在裡面</b>，不是另外加上去。",fmt:v=>nf(v,1)})}
+${slider("fd-nav","初始基金淨值",{min:1,max:100,step:0.5,value:10,unit:" 元",hint:"只影響單位數的大小，不影響報酬率結果。",fmt:v=>nf(v,1)})}
+<label class="field" for="fd-dist-mode"><span>配息輸入方式</span><select id="fd-dist-mode"><option value="rate">年配息率（%）</option><option value="amount">每單位配息金額（元）</option></select><small>兩種報價方式都可以。選「年配息率」用下面的百分比；選「每單位配息金額」用固定金額。</small></label>
+${slider("fd-yield","年配息率",{min:0,max:15,step:0.5,value:4,unit:"%",hint:"每年從<b>除息前淨值</b>配出幾 %。配得多，除息後淨值就掉得多。",fmt:v=>nf(v,1)})}
+${slider("fd-per-unit","每單位配息金額",{min:0,max:10,step:0.05,value:0.10,unit:" 元",hint:"每一單位固定配出多少錢。若超過除息前淨值會自動截在淨值上限。",fmt:v=>nf(v,2)})}
 ${slider("fd-reinvest","配息再投資比例",{min:0,max:100,step:5,value:100,unit:"%",hint:"情境 B 把配息的幾 % 買回單位數，其餘留現金。",fmt:v=>nf(v,0)})}
-${slider("fd-add","每年額外投入",{min:0,max:100000,step:1000,value:0,unit:" 元",hint:"每年年底再投入的金額，三種情境都投入相同金額。",fmt:v=>nf(v,0)})}
-${slider("fd-nav","模擬基金初始淨值",{min:1,max:100,step:0.5,value:10,unit:" 元",hint:"只影響單位數的大小，不影響報酬率結果。",fmt:v=>nf(v,1)})}
+${slider("fd-unit-ratio","配權比例",{min:0,max:20,step:0.5,value:1,unit:"%",hint:"情境 C 每年額外配發幾 % 的單位。<b>這是教學假設</b>，不代表任何基金的實際配發政策。",fmt:v=>nf(v,1)})}
+${slider("fd-add","每年額外投入",{min:0,max:100000,step:1000,value:0,unit:" 元",hint:"每年年底再投入的金額，四種情境都投入相同金額。",fmt:v=>nf(v,0)})}
 </div>
 <div class="sim-actions"><button type="button" class="panel-action" data-sim-reset="fund">回復預設值</button></div>
 ${check("fd-check")}
-<div class="results-grid">${result("fd-total-a","A 配息領現金｜期末總資產","基金市值 ＋ 累積領到的現金")}${result("fd-total-b","B 配息再投資｜期末總資產","配息買回單位數")}${result("fd-total-c","C 累積型｜期末總資產","收益留在基金內")}${result("fd-gap","A 與 C 的差距","同樣的總報酬，少掉的複利")}</div>
-<div class="subsection"><h3>三種情境期末對照</h3>${note("怎麼看這張表","三欄的<b>年化總報酬率完全相同</b>，差別只在收益怎麼交到你手上。若配息 100% 再投資且無費用、無稅，B 與 C 的期末總資產在數學上會完全相等。")}<div class="table-wrap"><table><thead><tr><th>項目</th><th>A 領現金</th><th>B 再投資</th><th>C 累積型</th></tr></thead><tbody id="fd-table"></tbody></table></div></div>
-<div class="subsection"><h3>第一年配息機制拆解</h3>${note("配息不是天上掉下來的","配息的錢是<b>從基金淨值裡拿出來</b>的。除息當天，每單位配出多少，淨值就同步扣掉多少。所以領到配息的那一刻，你的總資產並沒有變多。")}<div class="table-wrap"><table class="sim-steps"><thead><tr><th>步驟</th><th>數值</th><th>說明</th></tr></thead><tbody id="fd-steps"></tbody></table></div></div>
-${chart("fd-chart-growth","三種情境的總資產成長曲線")}
-${chart("fd-chart-units","單位數與淨值變化（以期初 = 100 為基準）")}
-<div class="subsection sim-edu"><h3>觀念解析</h3>
-${note("一、配息率高，報酬率就高嗎？","不是。配息率決定的是<b>收益怎麼發給你</b>，不是賺多少。年配息 8% 的基金如果總報酬只有 3%，多配的部分是從本金（淨值）裡拿出來還給你的，俗稱<b>配本金</b>。看績效要看<b>含息總報酬</b>，不是配息率。")}
-${note("二、為什麼除息後淨值會下降？","因為配息是把基金資產的一部分移到你的口袋。配息前淨值 10.40 元、每單位配 0.40 元，除息後淨值就是 10.00 元。你的單位數沒變，但每單位便宜了 0.40 元，剛好等於你拿到的現金——<b>總資產不變</b>，只是從「基金裡」換到「現金裡」。")}
-${note("三、配息再投資和累積型，為什麼結果會一樣？","因為兩者都讓收益繼續待在市場裡。配息再投資是<b>單位數變多、淨值變低</b>；累積型是<b>單位數不變、淨值變高</b>。兩條路徑不同，但「單位數 × 淨值」每年都乘上同一個 (1 + 總報酬率)，所以期末總資產相同。上面的對照表就是在驗證這一點。")}
-${note("四、那領現金配息究竟「虧」在哪裡？","虧在<b>複利</b>。領出來的現金不再參與市場成長，等於每年把一部分資產從複利機器裡抽走。報酬率是正的時候，抽走愈多、愈早，期末差距愈大。這個差距就是上面「A 與 C 的差距」那一格。")}
-${note("五、所以配息一定不好嗎？","不是。把年化總報酬率拉到<b>負值</b>再看一次：此時 A 反而可能比 C 高，因為提早領出的現金避開了後續下跌。配息的真正價值在於<b>提供穩定可支配的現金流</b>，適合已經在用錢的退休階段；而在累積階段，再投資或累積型通常更有效率。這是<b>需求差異</b>，不是好壞差異。")}
-${note("這個模擬沒有算進去的事","為了把配息與複利的關係講清楚，模型刻意簡化：未計入<b>申購手續費、經理費、保管費、保證成本</b>，未計入<b>配息所得稅與二代健保補充保費</b>，也假設報酬率每年固定。實際基金報酬逐年波動，長期結果會與此不同。<b>本工具僅供觀念教學，不構成投資建議，亦不代表任何商品的實際績效。</b>")}
+<div class="results-grid">${result("fd-total-a","A 配息領現金｜期末總資產","基金市值 ＋ 累積領到的現金")}${result("fd-total-b","B 配息再投資｜期末總資產","配息買回單位數")}${result("fd-total-c","C 配權｜期末總資產","以額外單位分配，淨值同步調整")}${result("fd-total-d","D 累積型｜期末總資產","收益留在基金資產內")}</div>
+<div class="results-grid">${result("fd-gap","A 與 D 的差距","同樣的總報酬，現金沒再投入少掉的複利")}${result("fd-units-c","C 配權｜期末單位數","單位數最多，但不代表資產最多")}${result("fd-nav-c","C 配權｜期末淨值","單位變多，每單位就被攤薄")}${result("fd-equal","B／C／D 是否一致","理想條件下三者應完全相等")}</div>
+<div class="subsection"><h3>四種模式期末對照</h3>${note("怎麼看這張表","四欄的<b>年化總報酬率完全相同</b>，差別只在收益怎麼交到你手上。<br>在無費用、無稅、配息 100% 再投資的理想條件下，<b>B、C、D 的期末總資產在數學上完全相等</b>——這正是「單位數多寡不能用來判斷賺賠」的證明。")}<div class="table-wrap"><table><thead><tr><th>項目</th><th>A 領現金</th><th>B 再投資</th><th>C 配權</th><th>D 累積型</th></tr></thead><tbody id="fd-table"></tbody></table></div></div>
+<div class="subsection"><h3>四種模式機制比較</h3><div class="table-wrap"><table><thead><tr><th>比較項目</th><th>A 領現金</th><th>B 再投資</th><th>C 配權</th><th>D 累積型</th></tr></thead><tbody id="fd-matrix"></tbody></table></div></div>
+<div class="subsection"><h3>第一年逐步拆解</h3>${note("配息與配權都不是天上掉下來的","配息的錢是<b>從基金淨值裡拿出來</b>的，每單位配出多少，淨值就同步扣掉多少。<br>配權則是<b>把同一塊餅切成更多片</b>：單位數變多，每單位淨值被攤薄，乘起來還是同一個金額。<br>所以不論配息或配權，<b>分配當下你的總資產都沒有變多</b>。")}<div class="table-wrap"><table class="sim-steps"><thead><tr><th>步驟</th><th>數值</th><th>說明</th></tr></thead><tbody id="fd-steps"></tbody></table></div></div>
+${chart("fd-chart-growth","四種模式的總資產成長曲線")}
+${chart("fd-chart-split","A 配息領現金：基金市值與累積現金的拆解")}
+${chart("fd-chart-units","持有單位數變化")}
+${chart("fd-chart-nav","每單位淨值變化")}
+<div class="subsection sim-edu"><h3>基金收益分配知識</h3>
+${note("一、配息是什麼？","基金將部分收益分配給投資人，投資人取得<b>現金</b>。<br>配息發放時，基金資產減少，<b>淨值通常會因分配而同步調整</b>（除息）。例如除息前淨值 10.60 元、每單位配 0.10 元，除息後淨值為 10.50 元；你手上多了 0.10 元現金，但每單位少了 0.10 元——總資產不變。<br>⚠ 配息的來源可能包含股利、利息、已實現資本利得，<b>也可能包含本金</b>，不能全部當成投資收益。")}
+${note("二、配權是什麼？","本工具中的「配權」指的是：<b>基金以額外單位的形式分配收益，而不是發放現金</b>。<br>單位數增加，但在單純的單位重新分配模型中，基金總資產並未因此增加，因此必須透過淨值調整維持分配前後總資產一致。<br>例：1,000 單位、淨值 10.60 元（市值 10,600 元），配權 1% 後變成 1,010 單位，淨值調整為 10,600 ÷ 1,010 ≈ 10.49505 元，市值仍是 10,600 元。<br><b>單位數增加不代表總資產增加，必須同時觀察淨值變化。</b><br>⚠ 這是<b>教學假設情境</b>，不代表任何基金的實際配發政策；並非所有基金都有配權機制。")}
+${note("三、配息再投資與配權有什麼不同？","<b>配息再投資</b>：先取得現金，再用這筆現金<b>以除息後淨值買進</b>更多單位。中間經過「收到現金 → 下單買回」兩個步驟，實務上可能有申購費用、再投資時點價差與稅負。<br><b>配權</b>：直接以額外單位形式分配，<b>不經過投資人收到現金再購買</b>的步驟。<br>兩者可能都讓單位數增加，但<b>交易流程、分配來源、成交價格與實際法規不同</b>，不能視為同一件事。")}
+${note("四、配權與累積型有什麼不同？","<b>配權</b>：持有單位數增加，淨值依分配機制向下調整。<br><b>累積型</b>：持有單位數通常不變，收益留在基金資產內，反映在<b>淨值上升</b>。<br>兩者方向剛好相反——一個靠單位數、一個靠淨值。<b>所以不能單靠單位數或淨值判斷哪一個比較賺錢，只有「單位數 × 淨值」才是真正的資產。</b><br>累積型也不保證獲利，基金淨值仍可能下跌。")}
+${note("五、配息率等於報酬率嗎？","<b>不等於。</b><br>配息率代表<b>分配金額相對於某個計算基礎的比例</b>（通常是除息前淨值或面額），不代表基金實際的投資報酬率。<br>年配息 8% 的基金，如果總報酬只有 3%，多配出來的部分是從淨值（本金）裡拿出來還給你的，俗稱<b>配本金</b>，淨值會長期下滑。<br>看績效請看<b>含息總報酬</b>，不是配息率。")}
+${note("六、哪一種方式比較賺錢？","<b>不能直接判斷。</b><br>在相同投資組合、相同總報酬、相同費用、相同稅務條件及完整再投資的理想化模型中：<br>・配息 100% 再投資（B）<br>・配權的等值單位分配模型（C）<br>・累積型（D）<br>三者的<b>期末總資產可以完全相同</b>——上面的對照表就是在驗證這件事。<br>真實商品則可能因<b>費用、稅負、分配政策、再投資時點、股份級別、幣別與避險成本</b>不同而產生差異。<br>至於 A 配息領現金，報酬率為正時會因現金未再投入而落後；但<b>報酬率為負時反而可能領先</b>，因為提早領出的現金避開了後續下跌。配息的真正價值在於<b>提供穩定可支配的現金流</b>，這是<b>需求差異</b>，不是好壞差異。")}
+${note("這個模擬沒有算進去的事","為了把配息、配權與複利的關係講清楚，模型刻意簡化：未計入<b>申購手續費、經理費、保管費、保證成本與通路服務費</b>，未計入<b>配息所得稅與二代健保補充保費</b>，也假設報酬率每年固定、分配每年一次。<br>本工具不區分<b>基金收益分配、股票股利、基金單位分割與股份級別轉換</b>之實際法律與會計機制，這些是不同的事，請分別查證。<br>不同基金級別的<b>費用、計價幣別、避險方式與分配政策</b>可能不同。<br>實際基金報酬逐年波動，長期結果會與此不同。<b>本工具僅供觀念教學，不構成投資建議，亦不代表任何商品的實際績效；實際商品請依官方公開說明書與最新公告確認其分配政策。</b>")}
 </div>`,
 calc:()=>{
   const principal=val("fd-principal"),years=val("fd-years");
-  const r=val("fd-return")/100,y=val("fd-yield")/100,keep=val("fd-reinvest")/100;
+  const r=val("fd-return")/100,keep=val("fd-reinvest")/100;
   const add=val("fd-add"),nav0=val("fd-nav");
+  /* select 要讀 value，不能用讀文字的 textOf */
+  const byAmount=$("#fd-dist-mode")?.value==="amount";
+  const y=val("fd-yield")/100, perUnit=val("fd-per-unit");
+  const w=val("fd-unit-ratio")/100;
+
+  /* 只有被選到的配息輸入方式才可操作，另一個淡出並停用，避免使用者誤以為兩個同時生效 */
+  [["fd-yield",byAmount],["fd-per-unit",!byAmount]].forEach(([id,off])=>{
+    $("#"+id)?.toggleAttribute("disabled",off);
+    $("#"+id+"-range")?.toggleAttribute("disabled",off);
+    $("#"+id)?.closest(".sim-field")?.classList.toggle("is-off",off);
+  });
+
+  const sim=simulateFund({
+    principal,years,totalReturn:r,
+    distMode:byAmount?"amount":"rate",
+    distYield:y,distPerUnit:perUnit,
+    reinvestRatio:keep,unitRatio:w,
+    annualAdd:add,initialNav:nav0
+  });
+  const m=sim.modes, cost=sim.contributed, f=sim.first;
+  /* 第 1 年實際配出的「有效配息率」，兩種輸入方式都換算成百分比來提醒 */
+  const effYield=f&&f.preNav>0?f.distPerUnit/f.preNav:0;
 
   const issues=[];
   if(nav0<=0)issues.push({level:"error",text:"初始淨值要大於 0"});
-  if(principal<=0)issues.push({level:"warn",text:"本金為 0，三種情境都不會有結果"});
-  /* 這是整組工具最重要的一句提醒：配息率超過總報酬率，就是在配本金 */
-  if(y>r&&r>=0)issues.push({level:"warn",text:`年配息率 ${gp(y*100,1)} 高於年化總報酬率 ${gp(r*100,1)}，多出來的配息是從本金（淨值）配出來的，淨值會長期下滑`});
-  if(r<0)issues.push({level:"info",text:"報酬率為負：此時「領現金」反而可能勝過「累積型」，因為提早領出的現金避開了後續下跌"});
-  if(keep<1&&keep>0)issues.push({level:"info",text:`情境 B 只把 ${gp(keep*100,0)} 的配息再投資，剩下 ${gp((1-keep)*100,0)} 留現金，所以結果會落在 A 與 C 之間`});
+  if(principal<=0)issues.push({level:"warn",text:"本金為 0，四種情境都不會有結果"});
+  /* 這是整組工具最重要的一句提醒：配出去的比賺到的多，就是在配本金 */
+  if(effYield>r&&r>=0)issues.push({level:"warn",text:`第 1 年實際配息相當於除息前淨值的 ${gp(effYield*100,2)}，高於年化總報酬率 ${gp(r*100,1)}，多出來的部分是從本金（淨值）配出來的，淨值會長期下滑`});
+  if(sim.capped)issues.push({level:"warn",text:"每單位配息金額超過當年除息前淨值，已自動截在淨值上限（實務上基金不會把淨值配到 0 以下）"});
+  if(r<0)issues.push({level:"info",text:"報酬率為負：此時 A 配息領現金反而可能勝過 D 累積型，因為提早領出的現金避開了後續下跌"});
+  if(keep<1&&keep>0)issues.push({level:"info",text:`情境 B 只把 ${gp(keep*100,0)} 的配息再投資，剩下 ${gp((1-keep)*100,0)} 留現金，所以結果會落在 A 與 D 之間`});
+  if(w>0)issues.push({level:"info",text:`配權 ${gp(w*100,1)} 為教學假設情境，不代表任何基金的實際配發政策；並非所有基金都有配權機制`});
+  if(sim.degenerate)issues.push({level:"warn",text:"淨值在期間內已趨近於 0，之後停止配息、配權與再投資"});
   setCheck("fd-check",issues);
 
-  const sim=simulateFund({principal,years,totalReturn:r,distYield:y,reinvestRatio:keep,annualAdd:add,initialNav:nav0});
-  if(sim.degenerate)issues.push({level:"warn",text:"淨值在期間內已趨近於 0，之後停止配息與再投資"});
-  if(sim.degenerate)setCheck("fd-check",issues);
-
-  const m=sim.modes, cost=sim.contributed;
   const ret=v=>cost>0?v/cost-1:Number.NaN;
   /* 有逐年投入時，單一年化報酬率不具意義，所以只在單筆投入時顯示 */
   const cagr=v=>(add===0&&cost>0&&v>0)?Math.pow(v/cost,1/sim.years)-1:Number.NaN;
@@ -1032,37 +1106,67 @@ calc:()=>{
   setFormula("fd-total-a",`基金市值 ${g(m.cash.fund,0)} ＋ 累積現金 ${g(m.cash.cash,0)}`);
   set("fd-total-b",money(m.reinvest.total));
   setFormula("fd-total-b",`基金市值 ${g(m.reinvest.fund,0)} ＋ 未再投資現金 ${g(m.reinvest.cash,0)}`);
-  set("fd-total-c",money(m.accum.total));
-  setFormula("fd-total-c",`單位數 ${g(m.accum.units,4)} × 淨值 ${g(m.accum.nav,4)}`);
+  set("fd-total-c",money(m.unit.total));
+  setFormula("fd-total-c",`單位數 ${g(m.unit.units,4)} × 淨值 ${g(m.unit.nav,4)}`);
+  set("fd-total-d",money(m.accum.total));
+  setFormula("fd-total-d",`單位數 ${g(m.accum.units,4)} × 淨值 ${g(m.accum.nav,4)}`);
   set("fd-gap",money(m.cash.total-m.accum.total));
-  setFormula("fd-gap",`A 總資產 − C 總資產 = ${g(m.cash.total,0)} − ${g(m.accum.total,0)}`);
+  setFormula("fd-gap",`A 總資產 − D 總資產 = ${g(m.cash.total,0)} − ${g(m.accum.total,0)}`);
+  set("fd-units-c",num(m.unit.units,4));
+  setFormula("fd-units-c",`期初 ${g(f?f.units0:Number.NaN,4)} 單位，每年 ×（1 ＋ ${gp(w*100,1)}）`);
+  set("fd-nav-c",money(m.unit.nav,4));
+  setFormula("fd-nav-c",`每年淨值 ×（1 ＋ ${gp(r*100,1)}）÷（1 ＋ ${gp(w*100,1)}）`);
+  /* 直接把「三者是否相等」算出來攤在畫面上，而不是只用文字宣稱 */
+  const spread=Math.max(m.reinvest.total,m.unit.total,m.accum.total)-Math.min(m.reinvest.total,m.unit.total,m.accum.total);
+  const idealB=keep>=1;
+  set("fd-equal",idealB?(spread<=Math.max(1e-6,Math.abs(m.accum.total)*1e-9)?"完全相等 ✓":`相差 ${money(spread,2)}`):"B 未完整再投資");
+  setFormula("fd-equal",idealB?`三者最大差距 ${g(spread,6)} 元（浮點運算誤差範圍內）`:`再投資比例 ${gp(keep*100,0)} < 100%，B 會低於 C、D`);
 
   const table=$("#fd-table");
   if(table){
     const rows=[
-      ["期末基金市值",money(m.cash.fund),money(m.reinvest.fund),money(m.accum.fund)],
-      ["累積領到的現金",money(m.cash.cash),money(m.reinvest.cash),money(0)],
-      ["<b>期末總資產</b>",`<b>${money(m.cash.total)}</b>`,`<b>${money(m.reinvest.total)}</b>`,`<b>${money(m.accum.total)}</b>`],
-      ["期末單位數",num(m.cash.units,4),num(m.reinvest.units,4),num(m.accum.units,4)],
-      ["期末淨值",money(m.cash.nav,4),money(m.reinvest.nav,4),money(m.accum.nav,4)],
-      ["累積投入成本",money(cost),money(cost),money(cost)],
-      ["總報酬率",pct(ret(m.cash.total)),pct(ret(m.reinvest.total)),pct(ret(m.accum.total))],
-      [add===0?"年化報酬率":"年化報酬率（有逐年投入，不適用）",pct(cagr(m.cash.total)),pct(cagr(m.reinvest.total)),pct(cagr(m.accum.total))]
+      ["期末基金市值",money(m.cash.fund),money(m.reinvest.fund),money(m.unit.fund),money(m.accum.fund)],
+      ["累積領到的現金",money(m.cash.cash),money(m.reinvest.cash),money(0),money(0)],
+      ["<b>期末總資產</b>",`<b>${money(m.cash.total)}</b>`,`<b>${money(m.reinvest.total)}</b>`,`<b>${money(m.unit.total)}</b>`,`<b>${money(m.accum.total)}</b>`],
+      ["期末單位數",num(m.cash.units,4),num(m.reinvest.units,4),num(m.unit.units,4),num(m.accum.units,4)],
+      ["期末淨值",money(m.cash.nav,4),money(m.reinvest.nav,4),money(m.unit.nav,4),money(m.accum.nav,4)],
+      ["累積投入成本",money(cost),money(cost),money(cost),money(cost)],
+      ["總報酬率",pct(ret(m.cash.total)),pct(ret(m.reinvest.total)),pct(ret(m.unit.total)),pct(ret(m.accum.total))],
+      [add===0?"年化報酬率":"年化報酬率（有逐年投入，不適用）",pct(cagr(m.cash.total)),pct(cagr(m.reinvest.total)),pct(cagr(m.unit.total)),pct(cagr(m.accum.total))]
     ];
-    table.innerHTML=rows.map(row=>`<tr><td data-label="項目">${row[0]}</td><td data-label="A 領現金">${row[1]}</td><td data-label="B 再投資">${row[2]}</td><td data-label="C 累積型">${row[3]}</td></tr>`).join("");
+    table.innerHTML=rows.map(row=>`<tr><td data-label="項目">${row[0]}</td><td data-label="A 領現金">${row[1]}</td><td data-label="B 再投資">${row[2]}</td><td data-label="C 配權">${row[3]}</td><td data-label="D 累積型">${row[4]}</td></tr>`).join("");
   }
 
-  const steps=$("#fd-steps"),f=sim.first;
+  const matrix=$("#fd-matrix");
+  if(matrix){
+    const rows=[
+      ["是否發放現金","是","是，隨後再投入","否，依模型發放單位","否"],
+      ["單位數是否增加","否","是","是","否"],
+      ["淨值是否因分配調整","是，除息下調","是，除息下調","是，依分配價值攤薄","不因分配而下調"],
+      ["現金是否留在手上","是","否，部分或全部再投入","否","否"],
+      ["收益留存方式","現金","重新購買單位","額外單位","留在基金資產內"],
+      ["長期複利","現金不再投入時不參與複利","再投入部分參與複利","依分配與淨值機制，等值分配時等同複利","透過基金資產累積"]
+    ];
+    matrix.innerHTML=rows.map(row=>`<tr><td data-label="比較項目">${row[0]}</td><td data-label="A 領現金">${row[1]}</td><td data-label="B 再投資">${row[2]}</td><td data-label="C 配權">${row[3]}</td><td data-label="D 累積型">${row[4]}</td></tr>`).join("");
+  }
+
+  const steps=$("#fd-steps");
   if(steps&&f){
+    const src=byAmount?`每單位配息金額 ${money(perUnit,4)}（直接指定）`:`除息前淨值 × 年配息率 ${gp(y*100,1)}`;
     const list=[
       ["① 期初買進單位數",num(f.units0,4),`本金 ${money(principal)} ÷ 初始淨值 ${money(nav0,4)}`],
       ["② 第 1 年成長後、除息前淨值",money(f.preNav,4),`${money(nav0,4)} ×（1 ＋ ${gp(r*100,1)}）`],
-      ["③ 每單位配息",money(f.distPerUnit,4),`除息前淨值 × 年配息率 ${gp(y*100,1)}`],
+      ["③ 每單位配息",money(f.distPerUnit,4),src],
       ["④ 除息後淨值",money(f.postNav,4),`${money(f.preNav,4)} − ${money(f.distPerUnit,4)}　←　配息從淨值扣除`],
       ["⑤ 本次配息總額",money(f.distTotal),`單位數 ${num(f.units0,4)} × 每單位配息 ${money(f.distPerUnit,4)}`],
-      ["⑥ 除息後基金市值",money(f.fundAfterDist),`單位數 × 除息後淨值（＋現金 ${money(f.distTotal)} ＝ 除息前市值）`],
-      ["⑦ 情境 B 再投資買到的單位",num(f.newUnits,4),`配息 ${money(f.distTotal)} × ${gp(keep*100,0)} ÷ 除息後淨值 ${money(f.postNav,4)}`],
-      ["⑧ 情境 C 第 1 年淨值",money(f.navC,4),"不配息，收益全留在淨值裡"]
+      ["⑥ A 除息後基金市值",money(f.fundAfterDist),`單位數 × 除息後淨值，＋現金 ${money(f.distTotal)} ＝ 除息前市值 ${money(f.units0*f.preNav)}`],
+      ["⑦ B 再投資買到的單位",num(f.newUnitsB,4),`再投資金額 ${money(f.reinvestValue)}（配息 × ${gp(keep*100,0)}）÷ 除息後淨值 ${money(f.postNav,4)}`],
+      ["⑧ B 再投資後單位數",num(f.unitsAfterReinvest,4),`${num(f.units0,4)} ＋ ${num(f.newUnitsB,4)}`],
+      ["⑨ C 配權前淨值／市值",`${money(f.preNavU,4)}　／　${money(f.fundBeforeUnitDist)}`,`成長後尚未分配：${num(f.units0,4)} 單位 × ${money(f.preNavU,4)}`],
+      ["⑩ C 配權新增單位",num(f.newUnitsC,4),`單位數 ${num(f.units0,4)} × 配權比例 ${gp(w*100,1)}`],
+      ["⑪ C 配權後單位數／淨值",`${num(f.unitsAfterUnitDist,4)}　／　${money(f.navUnitPost,4)}`,`淨值 ＝ ${money(f.preNavU,4)} ÷（1 ＋ ${gp(w*100,1)}）　←　單位變多，每單位被攤薄`],
+      ["⑫ C 配權後市值",money(f.fundAfterUnitDist),`${num(f.unitsAfterUnitDist,4)} × ${money(f.navUnitPost,4)}　←　與⑨相同，配權不創造財富`],
+      ["⑬ D 累積型第 1 年淨值",money(f.navAcc,4),`${money(nav0,4)} ×（1 ＋ ${gp(r*100,1)}），不分配，單位數不變`]
     ];
     steps.innerHTML=list.map(row=>`<tr><td data-label="步驟">${row[0]}</td><td data-label="數值">${row[1]}</td><td data-label="說明">${row[2]}</td></tr>`).join("");
   }
@@ -1071,24 +1175,47 @@ calc:()=>{
   drawChart("fd-chart-growth",{
     labels,
     series:[
-      {name:"A 配息領現金（含現金）",kind:"line",cls:"s-a",values:sim.rows.map(row=>row.totalA)},
-      {name:"B 配息再投資",kind:"line",cls:"s-b",values:sim.rows.map(row=>row.totalB),dashed:true},
-      {name:"C 累積型",kind:"line",cls:"s-c",values:sim.rows.map(row=>row.totalC)}
+      {name:"A 配息領現金（基金＋現金）",kind:"line",cls:"s-a",dash:"a",values:sim.rows.map(row=>row.totalA)},
+      {name:"B 配息再投資",kind:"line",cls:"s-b",dash:"b",values:sim.rows.map(row=>row.totalB)},
+      {name:"C 配權",kind:"line",cls:"s-c",dash:"c",values:sim.rows.map(row=>row.totalC)},
+      {name:"D 累積型",kind:"line",cls:"s-d",dash:"d",values:sim.rows.map(row=>row.totalD)}
     ],
     xTitle:"年度",
-    empty:"調整滑桿後會畫出三種情境的成長曲線"
+    empty:"調整滑桿後會畫出四種模式的成長曲線"
   });
-  const base=v=>sim.rows.map(row=>v(row)/(v(sim.rows[0])||1)*100);
+  /* 把 A 拆成基金市值與累積現金，說明「總資產」包含已經領出來的錢 */
+  drawChart("fd-chart-split",{
+    labels,
+    series:[
+      {name:"A 總資產（基金＋現金）",kind:"line",cls:"s-a",dash:"a",values:sim.rows.map(row=>row.totalA)},
+      {name:"A 基金市值",kind:"line",cls:"s-b",dash:"b",values:sim.rows.map(row=>row.fundA)},
+      {name:"A 累積領到的現金",kind:"line",cls:"s-c",dash:"c",values:sim.rows.map(row=>row.cashA)}
+    ],
+    xTitle:"年度",
+    empty:"調整滑桿後會拆解基金市值與累積現金"
+  });
   drawChart("fd-chart-units",{
     labels,
     series:[
-      {name:"B 單位數（再投資）",kind:"line",cls:"s-b",values:base(row=>row.uB)},
-      {name:"配息型淨值",kind:"line",cls:"s-a",values:base(row=>row.navD)},
-      {name:"C 淨值（累積型）",kind:"line",cls:"s-c",values:base(row=>row.navC),dashed:true}
+      {name:"A 領現金（單位數不變）",kind:"line",cls:"s-a",dash:"a",values:sim.rows.map(row=>row.uA)},
+      {name:"B 再投資（單位數增加）",kind:"line",cls:"s-b",dash:"b",values:sim.rows.map(row=>row.uB)},
+      {name:"C 配權（依比例增加）",kind:"line",cls:"s-c",dash:"c",values:sim.rows.map(row=>row.uC)},
+      {name:"D 累積型（單位數不變）",kind:"line",cls:"s-d",dash:"d",values:sim.rows.map(row=>row.uD)}
     ],
-    formatY:value=>nf(value,0),
+    formatY:value=>nf(value,value<100?2:0),
     xTitle:"年度",
-    empty:"調整滑桿後會畫出單位數與淨值的變化"
+    empty:"調整滑桿後會畫出單位數變化"
+  });
+  drawChart("fd-chart-nav",{
+    labels,
+    series:[
+      {name:"A／B 配息型淨值（除息後）",kind:"line",cls:"s-a",dash:"a",values:sim.rows.map(row=>row.navDist)},
+      {name:"C 配權型淨值（分配後攤薄）",kind:"line",cls:"s-c",dash:"c",values:sim.rows.map(row=>row.navUnit)},
+      {name:"D 累積型淨值",kind:"line",cls:"s-d",dash:"d",values:sim.rows.map(row=>row.navAcc)}
+    ],
+    formatY:value=>nf(value,2),
+    xTitle:"年度",
+    empty:"調整滑桿後會畫出淨值變化"
   });
   setCheck("panel-check",[]);
 }}

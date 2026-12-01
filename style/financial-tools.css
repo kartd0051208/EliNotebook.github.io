@@ -42,6 +42,7 @@
   --gold:#5f5338;
   --good:#4b574d;
   --warn:#724a42;
+  --series-d:#45586b;   /* 第四條曲線：莫蘭迪霧藍 */
   --brand-deep:#454e47;
   --on-brand:#f6f4ee;
   --on-brand-muted:#e8e8e4;
@@ -64,6 +65,7 @@
   --gold:#bfb192;
   --good:#a9b5ab;
   --warn:#caaba4;
+  --series-d:#9fb6cc;
   --brand-deep:#2b302c;
   --on-brand:#f4f2ec;
   --on-brand-muted:#cfcec7;
@@ -87,6 +89,7 @@
   --gold:#bfb192;
   --good:#a9b5ab;
   --warn:#caaba4;
+  --series-d:#9fb6cc;
   --brand-deep:#2b302c;
   --on-brand:#f4f2ec;
   --on-brand-muted:#cfcec7;
@@ -433,6 +436,12 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
   .sim-range:hover::-moz-range-thumb{background:var(--gold)}
 }
 .sim-box input{padding-right:54px}
+/* 未選用的配息輸入方式：停用但文字維持可讀，只把控制項本身淡化，
+   並在標籤後面標出「未使用」，不靠灰階深淺傳達狀態 */
+.sim-field.is-off .sim-range,.sim-field.is-off .sim-box{opacity:.5}
+.sim-field.is-off .sim-range,.sim-field.is-off input{cursor:not-allowed}
+.sim-field.is-off .sim-value{color:var(--muted)}
+.sim-field.is-off .sim-value::after{content:"（未使用）";font-size:11px;font-family:inherit;letter-spacing:.04em}
 .sim-actions{display:flex;justify-content:flex-end;margin-bottom:22px}
 @media (max-width:480px){ .sim-actions{justify-content:stretch} .sim-actions>button{flex:1 1 auto} }
 .sim-edu .field-note+.field-note{margin-top:12px}
@@ -529,6 +538,22 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .chart-legend i.s-a{background:var(--green)}
 .chart-legend i.s-b{background:var(--gold)}
 .chart-legend i.s-c{background:var(--warn)}
+/* 第四條曲線 */
+.cursor-dot.s-d{fill:var(--series-d)}
+.chart-readout i.s-d{background:var(--series-d)}
+.chart-line.s-d,.chart-dot.s-d{stroke:var(--series-d)}
+.chart-area.s-d{fill:var(--series-d)}
+.chart-dot.s-d{fill:var(--series-d)}
+.chart-bar.s-d{fill:var(--series-d)}
+.chart-legend i.s-d{background:var(--series-d)}
+/* 不單靠顏色區分：四條線各有不同的虛線樣式，灰階列印與色弱也分得出來 */
+.chart-line.dash-a{stroke-dasharray:none}
+.chart-line.dash-b{stroke-dasharray:7 4}
+.chart-line.dash-c{stroke-dasharray:1.5 3.5;stroke-width:2.6}
+.chart-line.dash-d{stroke-dasharray:9 3.5 1.5 3.5}
+.chart-legend i.dash-b{background-image:repeating-linear-gradient(90deg,transparent 0 2px,var(--surface) 2px 4px)}
+.chart-legend i.dash-c{background-image:repeating-linear-gradient(90deg,transparent 0 2px,var(--surface) 2px 5px)}
+.chart-legend i.dash-d{background-image:repeating-linear-gradient(90deg,transparent 0 7px,var(--surface) 7px 9px)}
 
 .split-input{display:grid;grid-template-columns:1fr;gap:16px;margin:26px 0}
 .mini-results{display:grid;gap:10px;align-content:start}
