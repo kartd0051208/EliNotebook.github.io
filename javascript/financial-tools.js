@@ -180,10 +180,36 @@ const chart=(id,title="")=>`<figure class="chart-wrap"><figcaption>${title}</fig
    dash:"a"|"b"|"c"|"d"，或舊的 dashed:true。 */
 const strokeClass=s=>s.dash?` dash-${s.dash}`:(s.dashed?" dashed":"");
 
-function drawChart(id,{labels=[],series=[],formatY=shortNum,xTitle="",empty="輸入資料後會顯示圖表"}){
+/* 數值完全相同的系列畫在一起只會互相遮蔽，看起來像少畫了幾條線。
+   mergeEqual 會把走勢完全一樣的系列合併成一條，名稱用「／」接起來，
+   例如「B 配息再投資／C 配權／D 累積型（三者相同）」。
+   只要有任何一年不同就不會合併，所以不會掩蓋真正的差異。 */
+function mergeEqualSeries(list){
+  const groups=[];
+  list.forEach(s=>{
+    const hit=groups.find(gp=>gp[0].values.length===s.values.length&&gp[0].values.every((v,i)=>{
+      const o=s.values[i];
+      if(!Number.isFinite(v)||!Number.isFinite(o))return Number.isFinite(v)===Number.isFinite(o);
+      return Math.abs(v-o)<=Math.max(1e-9,Math.abs(v)*1e-12);
+    }));
+    if(hit)hit.push(s);else groups.push([s]);
+  });
+  return groups.map(gp=>{
+    if(gp.length===1)return gp[0];
+    const count=gp.length===2?"兩者":gp.length===3?"三者":`${gp.length} 者`;
+    /* 合併後沿用第一條的顏色，但名稱列出全部，並標明數值相同 */
+    return Object.assign({},gp[0],{
+      name:`${gp.map(s=>s.name).join("／")}（${count}相同）`,
+      merged:gp.length
+    });
+  });
+}
+
+function drawChart(id,{labels=[],series=[],formatY=shortNum,xTitle="",empty="輸入資料後會顯示圖表",mergeEqual=false}){
   const host=$("#"+id);
   if(!host)return;
-  const usable=series.filter(s=>s.values&&s.values.some(v=>Number.isFinite(v)));
+  let usable=series.filter(s=>s.values&&s.values.some(v=>Number.isFinite(v)));
+  if(mergeEqual)usable=mergeEqualSeries(usable);
   if(!labels.length||!usable.length){host.innerHTML=`<p class="chart-empty">${escapeHtml(empty)}</p>`;return}
 
   const width=Math.max(260,Math.round(host.clientWidth||panelEl.clientWidth||600));
@@ -227,16 +253,23 @@ function drawChart(id,{labels=[],series=[],formatY=shortNum,xTitle="",empty="輸
     });
   });
 
-  usable.filter(s=>s.kind!=="bar").forEach(s=>{
+  /* 曲線完全重疊時（例如數學上等價的情境），後畫的會把先畫的整條蓋掉。
+     解法：有指定 lift 的系列由粗到細堆疊，粗的先畫在底層當外框，
+     細的疊在上面，重疊處就會看到一圈圈不同顏色的外緣，而不是只剩一條。 */
+  const lines=usable.filter(s=>s.kind!=="bar");
+  const stacked=lines.some(s=>s.lift)
+    ? lines.slice().sort((a,b)=>(b.lift||0)-(a.lift||0))
+    : lines;
+  stacked.forEach(s=>{
     const points=s.values.map((value,index)=>Number.isFinite(value)?`${centre(index).toFixed(1)},${yOf(value).toFixed(1)}`:null).filter(Boolean);
     if(points.length<2)return;
     if(s.fill)parts.push(`<polygon class="chart-area ${s.cls||"s-a"}" points="${pad.l+band*.5},${yOf(Math.max(yMin,0)).toFixed(1)} ${points.join(" ")} ${(pad.l+plotW-band*.5).toFixed(1)},${yOf(Math.max(yMin,0)).toFixed(1)}"/>`);
-    parts.push(`<polyline class="chart-line ${s.cls||"s-a"}${strokeClass(s)}" points="${points.join(" ")}"/>`);
+    parts.push(`<polyline class="chart-line ${s.cls||"s-a"}${strokeClass(s)}${s.lift?` lift-${s.lift}`:""}" points="${points.join(" ")}"/>`);
     const last=s.values.reduce((keep,value,index)=>Number.isFinite(value)?index:keep,-1);
-    if(last>=0)parts.push(`<circle class="chart-dot ${s.cls||"s-a"}" cx="${centre(last).toFixed(1)}" cy="${yOf(s.values[last]).toFixed(1)}" r="3.5"><title>${escapeHtml(`${labels[last]}｜${s.name}：${formatY(s.values[last])}`)}</title></circle>`);
+    if(last>=0)parts.push(`<circle class="chart-dot ${s.cls||"s-a"}" cx="${centre(last).toFixed(1)}" cy="${yOf(s.values[last]).toFixed(1)}" r="${s.lift?3.5+s.lift:3.5}"><title>${escapeHtml(`${labels[last]}｜${s.name}：${formatY(s.values[last])}`)}</title></circle>`);
   });
 
-  const legend=usable.map(s=>`<span><i class="${s.cls||"s-a"}${s.kind==="bar"?" box":strokeClass(s)}"></i>${escapeHtml(s.name)}</span>`).join("");
+  const legend=usable.map(s=>`<span><i class="${s.cls||"s-a"}${s.kind==="bar"?" box":strokeClass(s)+(s.lift?` lift-${s.lift}`:"")}"></i>${escapeHtml(s.name)}</span>`).join("");
   host.innerHTML=`<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" tabindex="0" aria-label="${escapeHtml(usable.map(s=>s.name).join("、"))}走勢圖，可用左右方向鍵逐點查看數值">${parts.join("")}<g class="chart-cursor"></g></svg>`
     +(xTitle?`<p class="chart-x">${escapeHtml(xTitle)}</p>`:"")
     +`<p class="chart-readout" aria-live="polite">點一下或滑過圖表可看該點數值</p>`
@@ -1046,13 +1079,28 @@ ${check("fd-check")}
 <div class="subsection"><h3>四種模式期末對照</h3>${note("怎麼看這張表","四欄的<b>年化總報酬率完全相同</b>，差別只在收益怎麼交到你手上。<br>在無費用、無稅、配息 100% 再投資的理想條件下，<b>B、C、D 的期末總資產在數學上完全相等</b>——這正是「單位數多寡不能用來判斷賺賠」的證明。")}<div class="table-wrap"><table><thead><tr><th>項目</th><th>A 領現金</th><th>B 再投資</th><th>C 配權</th><th>D 累積型</th></tr></thead><tbody id="fd-table"></tbody></table></div></div>
 <div class="subsection"><h3>四種模式機制比較</h3><div class="table-wrap"><table><thead><tr><th>比較項目</th><th>A 領現金</th><th>B 再投資</th><th>C 配權</th><th>D 累積型</th></tr></thead><tbody id="fd-matrix"></tbody></table></div></div>
 <div class="subsection"><h3>第一年逐步拆解</h3>${note("配息與配權都不是天上掉下來的","配息的錢是<b>從基金淨值裡拿出來</b>的，每單位配出多少，淨值就同步扣掉多少。<br>配權則是<b>把同一塊餅切成更多片</b>：單位數變多，每單位淨值被攤薄，乘起來還是同一個金額。<br>所以不論配息或配權，<b>分配當下你的總資產都沒有變多</b>。")}<div class="table-wrap"><table class="sim-steps"><thead><tr><th>步驟</th><th>數值</th><th>說明</th></tr></thead><tbody id="fd-steps"></tbody></table></div></div>
-${chart("fd-chart-growth","四種模式的總資產成長曲線")}
+${chart("fd-chart-growth","四種模式的總資產成長曲線")}<p class="chart-note" id="fd-overlap"></p>
 ${chart("fd-chart-split","A 配息領現金：基金市值與累積現金的拆解")}
 ${chart("fd-chart-units","持有單位數變化")}
 ${chart("fd-chart-nav","每單位淨值變化")}
+<div class="subsection"><h3>配股型 vs 累積型：不同報酬率假設</h3>
+${note("這一區在做什麼","上面四種模式共用<b>同一個</b>年化總報酬率，目的是證明「機制不同、總資產相同」。<br>這一區相反：讓你<b>分別</b>設定配股型與累積型的年化淨報酬率，模擬兩檔實際績效不同的基金。<br><b>這裡的差距來自你設定的報酬率不同，不是配股機制本身創造了報酬。</b>這兩件事必須分開看。")}
+<div class="sim-grid">
+${slider("fd-cmp-principal","本金",{min:1000,max:1000000,step:1000,value:140000,unit:" 元",hint:"兩邊投入相同金額。",fmt:v=>nf(v,0)})}
+${slider("fd-cmp-years","投資年期",{min:1,max:30,step:1,value:10,unit:" 年",hint:"兩邊持有相同年數。",fmt:v=>nf(v,0)})}
+${slider("fd-cmp-rate-u","配股型｜年化淨報酬率",{min:-20,max:20,step:0.5,value:6,unit:"%",hint:"扣除費用後的淨報酬率。配股本身不影響總報酬，這一格代表<b>這檔基金的投資績效假設</b>。",fmt:v=>nf(v,1)})}
+${slider("fd-cmp-rate-a","累積型｜年化淨報酬率",{min:-20,max:20,step:0.5,value:6,unit:"%",hint:"扣除費用後的淨報酬率。可與配股型不同，用來模擬兩檔績效不同的基金。",fmt:v=>nf(v,1)})}
+</div>
+<div class="results-grid">${result("fd-cmp-u","配股型｜期末資產","本金 ×（1＋配股型淨報酬率）^年數")}${result("fd-cmp-a","累積型｜期末資產","本金 ×（1＋累積型淨報酬率）^年數")}${result("fd-cmp-diff","兩者資產差距","配股型 − 累積型")}${result("fd-cmp-why","差距來源","差距由哪一邊的報酬率造成")}</div>
+<p class="chart-note" id="fd-cmp-note"></p>
+<div class="table-wrap"><table><thead><tr><th>項目</th><th>配股型</th><th>累積型</th></tr></thead><tbody id="fd-cmp-table"></tbody></table></div>
+${chart("fd-cmp-chart","配股型 vs 累積型（各自報酬率假設）")}
+${note("解讀這一區的三個重點","1. <b>單位數增加不等於財富增加。</b>配股型期末單位數較多，是因為單位被切得更細，每單位淨值同步被攤薄。<br>2. <b>淨值成長不代表投資人額外獲得一筆收益。</b>累積型淨值上升只是把同一筆收益留在基金裡，不是另外多給你一筆錢。<br>3. 若兩邊報酬率設成<b>相同</b>，期末資產會完全一樣——這證明差距全部來自報酬率假設，與配股或累積的機制無關。")}
+</div>
 <div class="subsection sim-edu"><h3>基金收益分配知識</h3>
 ${note("一、配息是什麼？","基金將部分收益分配給投資人，投資人取得<b>現金</b>。<br>配息發放時，基金資產減少，<b>淨值通常會因分配而同步調整</b>（除息）。例如除息前淨值 10.60 元、每單位配 0.10 元，除息後淨值為 10.50 元；你手上多了 0.10 元現金，但每單位少了 0.10 元——總資產不變。<br>⚠ 配息的來源可能包含股利、利息、已實現資本利得，<b>也可能包含本金</b>，不能全部當成投資收益。")}
-${note("二、配權是什麼？","本工具中的「配權」指的是：<b>基金以額外單位的形式分配收益，而不是發放現金</b>。<br>單位數增加，但在單純的單位重新分配模型中，基金總資產並未因此增加，因此必須透過淨值調整維持分配前後總資產一致。<br>例：1,000 單位、淨值 10.60 元（市值 10,600 元），配權 1% 後變成 1,010 單位，淨值調整為 10,600 ÷ 1,010 ≈ 10.49505 元，市值仍是 10,600 元。<br><b>單位數增加不代表總資產增加，必須同時觀察淨值變化。</b><br>⚠ 這是<b>教學假設情境</b>，不代表任何基金的實際配發政策；並非所有基金都有配權機制。")}
+${note("核心觀念","<b>基金單位數增加，不代表投資財富同步增加。比較不同收益分配方式時，應同時考慮持有單位數與每單位淨值，並以最終總資產及總報酬作為比較基礎。</b><br>本工具中的「配權」與「配股型」指的是同一件事：以額外單位形式分配收益的教學模型。<br><b>配股型為本工具的單位分配教學模型，實際基金是否採用此類機制，須以基金公開說明書及官方文件為準。</b>")}
+${note("二、配權（配股型）是什麼？","本工具中的「配權」指的是：<b>基金以額外單位的形式分配收益，而不是發放現金</b>。<br>單位數增加，但在單純的單位重新分配模型中，基金總資產並未因此增加，因此必須透過淨值調整維持分配前後總資產一致。<br>例：1,000 單位、淨值 10.60 元（市值 10,600 元），配權 1% 後變成 1,010 單位，淨值調整為 10,600 ÷ 1,010 ≈ 10.49505 元，市值仍是 10,600 元。<br><b>單位數增加不代表總資產增加，必須同時觀察淨值變化。</b><br>⚠ 這是<b>教學假設情境</b>，不代表任何基金的實際配發政策；並非所有基金都有配權機制。")}
 ${note("三、配息再投資與配權有什麼不同？","<b>配息再投資</b>：先取得現金，再用這筆現金<b>以除息後淨值買進</b>更多單位。中間經過「收到現金 → 下單買回」兩個步驟，實務上可能有申購費用、再投資時點價差與稅負。<br><b>配權</b>：直接以額外單位形式分配，<b>不經過投資人收到現金再購買</b>的步驟。<br>兩者可能都讓單位數增加，但<b>交易流程、分配來源、成交價格與實際法規不同</b>，不能視為同一件事。")}
 ${note("四、配權與累積型有什麼不同？","<b>配權</b>：持有單位數增加，淨值依分配機制向下調整。<br><b>累積型</b>：持有單位數通常不變，收益留在基金資產內，反映在<b>淨值上升</b>。<br>兩者方向剛好相反——一個靠單位數、一個靠淨值。<b>所以不能單靠單位數或淨值判斷哪一個比較賺錢，只有「單位數 × 淨值」才是真正的資產。</b><br>累積型也不保證獲利，基金淨值仍可能下跌。")}
 ${note("五、配息率等於報酬率嗎？","<b>不等於。</b><br>配息率代表<b>分配金額相對於某個計算基礎的比例</b>（通常是除息前淨值或面額），不代表基金實際的投資報酬率。<br>年配息 8% 的基金，如果總報酬只有 3%，多配出來的部分是從淨值（本金）裡拿出來還給你的，俗稱<b>配本金</b>，淨值會長期下滑。<br>看績效請看<b>含息總報酬</b>，不是配息率。")}
@@ -1172,6 +1220,8 @@ calc:()=>{
   }
 
   const labels=sim.rows.map(row=>`${row.year}`);
+  /* B／C／D 在理想條件下數學上完全相等，三條線會疊在同一個位置。
+     用 lift 由粗到細堆疊，讓重疊處露出三種顏色的外緣，而不是只剩最上面那條。 */
   drawChart("fd-chart-growth",{
     labels,
     series:[
@@ -1180,9 +1230,17 @@ calc:()=>{
       {name:"C 配權",kind:"line",cls:"s-c",dash:"c",values:sim.rows.map(row=>row.totalC)},
       {name:"D 累積型",kind:"line",cls:"s-d",dash:"d",values:sim.rows.map(row=>row.totalD)}
     ],
-    xTitle:"年度",
+    xTitle:"年度",mergeEqual:true,
     empty:"調整滑桿後會畫出四種模式的成長曲線"
   });
+  /* 如果 B／C／D 真的重合，直接在圖下說清楚，不要讓人以為少畫了幾條 */
+  const overlapNote=$("#fd-overlap");
+  if(overlapNote){
+    const same=spread<=Math.max(1e-6,Math.abs(m.accum.total)*1e-9);
+    overlapNote.textContent=same
+      ?"圖上只看得到兩條線是正確的：B 配息再投資、C 配權、D 累積型三者每一年的總資產都完全相同，所以合併成一條並在圖例標示「三者相同」。這就是這組工具要證明的事——機制不同，總經濟價值相同。"
+      :"目前 B／C／D 的曲線並未完全重合，會分別畫出；差距請見上方「B／C／D 是否一致」。";
+  }
   /* 把 A 拆成基金市值與累積現金，說明「總資產」包含已經領出來的錢 */
   drawChart("fd-chart-split",{
     labels,
@@ -1191,7 +1249,7 @@ calc:()=>{
       {name:"A 基金市值",kind:"line",cls:"s-b",dash:"b",values:sim.rows.map(row=>row.fundA)},
       {name:"A 累積領到的現金",kind:"line",cls:"s-c",dash:"c",values:sim.rows.map(row=>row.cashA)}
     ],
-    xTitle:"年度",
+    xTitle:"年度",mergeEqual:true,
     empty:"調整滑桿後會拆解基金市值與累積現金"
   });
   drawChart("fd-chart-units",{
@@ -1203,7 +1261,7 @@ calc:()=>{
       {name:"D 累積型（單位數不變）",kind:"line",cls:"s-d",dash:"d",values:sim.rows.map(row=>row.uD)}
     ],
     formatY:value=>nf(value,value<100?2:0),
-    xTitle:"年度",
+    xTitle:"年度",mergeEqual:true,
     empty:"調整滑桿後會畫出單位數變化"
   });
   drawChart("fd-chart-nav",{
@@ -1214,8 +1272,63 @@ calc:()=>{
       {name:"D 累積型淨值",kind:"line",cls:"s-d",dash:"d",values:sim.rows.map(row=>row.navAcc)}
     ],
     formatY:value=>nf(value,2),
-    xTitle:"年度",
+    xTitle:"年度",mergeEqual:true,
     empty:"調整滑桿後會畫出淨值變化"
+  });
+
+  /* ---------------------------------------------------------------
+     配股型 vs 累積型：兩邊各自設定年化淨報酬率
+     配股只改變「單位數 × 淨值」的拆法，不改變總經濟價值，
+     所以兩邊的期末資產各自就是 本金 ×(1+各自淨報酬率)^年數。
+     --------------------------------------------------------------- */
+  const cP=val("fd-cmp-principal"), cY=Math.max(1,Math.round(val("fd-cmp-years"))||1);
+  const rU=val("fd-cmp-rate-u")/100, rA=val("fd-cmp-rate-a")/100;
+  const growU=Math.pow(1+rU,cY), growA=Math.pow(1+rA,cY);
+  const endU=cP*growU, endA=cP*growA, diff=endU-endA;
+  /* 配股型的單位數與淨值：以同一個初始淨值示意，單位每年 ×(1+w)、淨值被等比攤薄 */
+  const cNav0=val("fd-nav")>0?val("fd-nav"):10;
+  const cUnits0=cP/cNav0;
+  const unitsU=cUnits0*Math.pow(1+w,cY), navU=cNav0*growU/Math.pow(1+w,cY);
+
+  set("fd-cmp-u",money(endU));
+  setFormula("fd-cmp-u",`${g(cP,0)} ×（1 ＋ ${gp(rU*100,1)}）^${cY} = ${g(cP,0)} × ${g(growU,6)}`);
+  set("fd-cmp-a",money(endA));
+  setFormula("fd-cmp-a",`${g(cP,0)} ×（1 ＋ ${gp(rA*100,1)}）^${cY} = ${g(cP,0)} × ${g(growA,6)}`);
+  set("fd-cmp-diff",money(diff));
+  setFormula("fd-cmp-diff",`${g(endU,0)} − ${g(endA,0)}`);
+  const sameRate=Math.abs(rU-rA)<1e-12;
+  set("fd-cmp-why",sameRate?"報酬率相同 → 無差距":(rU>rA?"配股型報酬率較高":"累積型報酬率較高"));
+  setFormula("fd-cmp-why",sameRate?"兩邊淨報酬率相同，期末資產必然相同":`淨報酬率相差 ${gp(Math.abs(rU-rA)*100,2)}，差距完全由此造成`);
+
+  const cmpNote=$("#fd-cmp-note");
+  if(cmpNote){
+    cmpNote.textContent=sameRate
+      ?`兩邊年化淨報酬率同為 ${nf(rU*100,1)}%，期末資產完全相同（差距 ${money(diff,2)}）。這證明配股與累積只是收益呈現方式不同，本身不會改變總經濟價值。`
+      :`兩邊期末資產相差 ${money(Math.abs(diff))}，這筆差距來自你把${rU>rA?"配股型":"累積型"}的年化淨報酬率設得比另一邊高 ${nf(Math.abs(rU-rA)*100,2)} 個百分點，與配股或累積的機制無關。把兩邊設成相同就會完全一致。`;
+  }
+  const cmpTable=$("#fd-cmp-table");
+  if(cmpTable){
+    const rows=[
+      ["年化淨報酬率（你設定的）",gp(rU*100,1),gp(rA*100,1)],
+      ["投資年期",`${nf(cY,0)} 年`,`${nf(cY,0)} 年`],
+      ["本金",money(cP),money(cP)],
+      ["<b>期末資產</b>",`<b>${money(endU)}</b>`,`<b>${money(endA)}</b>`],
+      ["總報酬率",pct(growU-1),pct(growA-1)],
+      ["期末單位數（示意）",num(unitsU,4),num(cUnits0,4)],
+      ["期末每單位淨值（示意）",money(navU,4),money(cNav0*growA,4)],
+      ["單位數 × 淨值",money(unitsU*navU),money(cUnits0*cNav0*growA)]
+    ];
+    cmpTable.innerHTML=rows.map(row=>`<tr><td data-label="項目">${row[0]}</td><td data-label="配股型">${row[1]}</td><td data-label="累積型">${row[2]}</td></tr>`).join("");
+  }
+  const cmpLabels=Array.from({length:cY+1},(_,i)=>`${i}`);
+  drawChart("fd-cmp-chart",{
+    labels:cmpLabels,
+    series:[
+      {name:`配股型（${nf(rU*100,1)}%）`,kind:"line",cls:"s-c",dash:"c",values:cmpLabels.map((_,i)=>cP*Math.pow(1+rU,i))},
+      {name:`累積型（${nf(rA*100,1)}%）`,kind:"line",cls:"s-d",dash:"d",values:cmpLabels.map((_,i)=>cP*Math.pow(1+rA,i))}
+    ],
+    xTitle:"年度",mergeEqual:true,
+    empty:"調整滑桿後會比較兩種報酬率假設"
   });
   setCheck("panel-check",[]);
 }}

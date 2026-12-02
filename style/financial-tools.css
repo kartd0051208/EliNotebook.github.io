@@ -511,12 +511,14 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .chart-readout i.s-b{background:var(--gold)}
 .chart-readout i.s-c{background:var(--warn)}
 .chart-empty{margin:6px 0 10px;font-size:12.5px;color:var(--muted)}
+.chart-note{margin:8px 0 0;font-size:12.5px;line-height:1.7;color:var(--muted)}
+.chart-note:empty{display:none}
 .chart-x{margin:6px 0 0;font-size:11px;color:var(--muted);text-align:center}
 .chart-grid{stroke:var(--line);stroke-width:1}
 .chart-grid.zero{stroke:var(--muted);stroke-width:1.4}
 .chart-axis{fill:var(--muted);font-size:11.5px;font-family:inherit}
-.chart-line{fill:none;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
-.chart-line.dashed{stroke-dasharray:6 5;stroke-width:2}
+.chart-line{fill:none;stroke-width:2.8;stroke-linejoin:round;stroke-linecap:round}
+.chart-line.dashed{stroke-dasharray:6 5;stroke-width:2.4}
 .chart-area{opacity:.13;stroke:none}
 .chart-dot{stroke:var(--surface-alt);stroke-width:2}
 .chart-line.s-a,.chart-dot.s-a{stroke:var(--green)}
@@ -548,12 +550,30 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .chart-legend i.s-d{background:var(--series-d)}
 /* 不單靠顏色區分：四條線各有不同的虛線樣式，灰階列印與色弱也分得出來 */
 .chart-line.dash-a{stroke-dasharray:none}
-.chart-line.dash-b{stroke-dasharray:7 4}
-.chart-line.dash-c{stroke-dasharray:1.5 3.5;stroke-width:2.6}
-.chart-line.dash-d{stroke-dasharray:9 3.5 1.5 3.5}
-.chart-legend i.dash-b{background-image:repeating-linear-gradient(90deg,transparent 0 2px,var(--surface) 2px 4px)}
-.chart-legend i.dash-c{background-image:repeating-linear-gradient(90deg,transparent 0 2px,var(--surface) 2px 5px)}
-.chart-legend i.dash-d{background-image:repeating-linear-gradient(90deg,transparent 0 7px,var(--surface) 7px 9px)}
+.chart-line.dash-b{stroke-dasharray:9 5}
+.chart-line.dash-c{stroke-dasharray:2 4}
+.chart-line.dash-d{stroke-dasharray:12 4 2 4}
+/* 重疊曲線的堆疊層級：數字越大畫得越粗、越在底層，
+   細的疊上去之後，粗線會露出一圈外緣，四條線就都看得見 */
+.chart-line.lift-1{stroke-width:3}
+.chart-line.lift-2{stroke-width:5}
+.chart-line.lift-3{stroke-width:7.5}
+.chart-legend i.lift-2{height:5px}
+.chart-legend i.lift-3{height:7px}
+/* 圖例色塊的虛線要跟線條一致。用遮罩挖空，而不是用背景色蓋住，
+   這樣不管色塊後面是 paper 還是 surface 都不會露出色差。 */
+.chart-legend i.dash-b{
+  -webkit-mask-image:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px);
+  mask-image:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px);
+}
+.chart-legend i.dash-c{
+  -webkit-mask-image:repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 5px);
+  mask-image:repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 5px);
+}
+.chart-legend i.dash-d{
+  -webkit-mask-image:repeating-linear-gradient(90deg,#000 0 8px,transparent 8px 10px,#000 10px 11.5px,transparent 11.5px 13.5px);
+  mask-image:repeating-linear-gradient(90deg,#000 0 8px,transparent 8px 10px,#000 10px 11.5px,transparent 11.5px 13.5px);
+}
 
 .split-input{display:grid;grid-template-columns:1fr;gap:16px;margin:26px 0}
 .mini-results{display:grid;gap:10px;align-content:start}
